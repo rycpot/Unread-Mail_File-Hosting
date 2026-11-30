@@ -7,7 +7,7 @@
 // tab is opened at the account's inbox and left to follow those redirects:
 //
 //   - it reaches /u/<n>/inbox: the session is renewed; the accounts are
-//     checked again at once and the tab stays (pinned) for next time;
+//     checked again at once and, once they are connected, the tab closes;
 //   - it stops on Proton's sign-in page: the session has fully expired and
 //     only you can sign in, so a notification says so and nothing is retried;
 //   - neither within TIMEOUT_MS: a notification says so, no retry either.
@@ -127,7 +127,7 @@ async function notify(title, message) {
 
 // The tab reached the inbox: the session is renewed. Give the content script
 // a moment to pass on the session entry, then check the accounts again.
-async function connected(ids) {
+async function connected(ids, tabId) {
   await new Promise((r) => setTimeout(r, PICKUP_MS));
   const accounts = await getAccounts();
   await Promise.all(ids.filter((id) => accounts[id]).map((id) => refreshAccount(accounts[id])));
@@ -136,7 +136,11 @@ async function connected(ids) {
   for (const id of ids) if ((await getMail(id))?.status === 'auth') still.push(accounts[id]?.email ?? id);
   if (still.length) {
     await notify('Proton Mail is still not connected', `Proton opened your inbox, but ${still.join(', ')} still could not be checked. Click Sign in in Unread Mail.`);
+    return;
   }
+  // Connected again (the "signed out" notice is gone): the tab has done its job.
+  await chrome.notifications.clear(NOTIFICATION_ID);
+  await chrome.tabs.remove(tabId).catch(() => {});
 }
 
 export function onProtonTabUpdated(tabId, change, tab) {
@@ -148,7 +152,7 @@ export function onProtonTabUpdated(tabId, change, tab) {
     if (isInbox(url) && tab.status === 'complete') {
       const ids = await finish(state, 'connected');
       await save(state);
-      connected(ids).catch((e) => console.warn('[proton-reconnect]', e));
+      connected(ids, tabId).catch((e) => console.warn('[proton-reconnect]', e));
     } else if (isLoginPage(url) && tab.status === 'complete') {
       const startedAt = state.pending.startedAt;
       // Only if the tab stays there: a sign-in page can flash by on the way.
@@ -184,7 +188,7 @@ export function onProtonReconnectTimeout() {
     if (t && isInbox(t.url)) {
       const ids = await finish(state, 'connected');
       await save(state);
-      connected(ids).catch((e) => console.warn('[proton-reconnect]', e));
+      connected(ids, t.id).catch((e) => console.warn('[proton-reconnect]', e));
       return;
     }
     await finish(state, t && isLoginPage(t.url) ? 'login' : 'timeout');
