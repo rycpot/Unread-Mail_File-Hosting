@@ -10,6 +10,10 @@ import { checkForUpdate } from './update.js';
 import { schedulePrefetch, sectionsChanged } from './prefetch.js';
 import { forgetSectionLists, isSectionListKey } from './section-lists.js';
 import * as cache from './cache-db.js';
+import {
+  checkProtonReconnect, isProtonReconnectAlarm, isProtonReconnectNotification,
+  onProtonReconnectTimeout, onProtonTabRemoved, onProtonTabUpdated, showProtonTab,
+} from './proton-reconnect.js';
 
 onNewMail(queueNewMail);
 
@@ -253,6 +257,10 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   if (appTab?.id === tabId) await chrome.storage.local.remove('appTab');
 });
 
+// The pinned Proton tab opened to reconnect Proton (see proton-reconnect.js).
+chrome.tabs.onUpdated.addListener(onProtonTabUpdated);
+chrome.tabs.onRemoved.addListener(onProtonTabRemoved);
+
 chrome.runtime.onStartup.addListener(() => {
   // Tab ids don't survive a Chrome restart: note the app tab if Chrome restored it.
   chrome.runtime.getContexts({ contextTypes: ['TAB'] }).then((tabs) => {
@@ -272,10 +280,12 @@ schedulePrefetch(10000);
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === UPDATE_ALARM) return checkUpdateQuietly();
   if (alarm.name.startsWith('send:')) return commitSend(alarm.name.slice(5));
+  if (isProtonReconnectAlarm(alarm.name)) return onProtonReconnectTimeout();
   if (alarm.name !== ALARM) return;
   if (!pushPort) startPush();
   const { pollMinutes } = await getSettings();
-  refreshDue(Math.max(0.5, Number(pollMinutes) || 2), (id) => pushLive.has(id));
+  await refreshDue(Math.max(0.5, Number(pollMinutes) || 2), (id) => pushLive.has(id)).catch(() => {});
+  checkProtonReconnect();
 });
 
 // Focus the existing app tab or open one; `open` names an email to show.
@@ -300,6 +310,10 @@ chrome.action.onClicked.addListener(() => openApp());
 
 // Notification click: a single email opens in the reader; a group opens the list.
 chrome.notifications.onClicked.addListener(async (id) => {
+  if (isProtonReconnectNotification(id)) {
+    if (!(await showProtonTab())) openApp();
+    return;
+  }
   const { notificationTarget } = await chrome.storage.session.get('notificationTarget');
   await chrome.notifications.clear(id);
   await notificationClosed(id);
