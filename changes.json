@@ -1,4 +1,5 @@
 {
+  "0.15.17": "Proton reconnect starts sooner: the pinned Proton tab now opens after 5 minutes signed out instead of 10.",
   "0.15.16": "Proton reconnect: the pinned Proton tab now closes by itself once your inbox has loaded and Unread Mail is connected to Proton again. It stays open only if Proton still needs you (for example to sign in).",
   "0.15.15": "Proton reconnects by itself: if Proton shows signed out for 10 minutes, a pinned mail.proton.me tab opens and renews the session (no more waiting until you open Proton). If Proton asks you to sign in, a notification says so; click it to go to that tab.",
   "0.15.14": "With \"Always load remote images\" on, an email's web images are now downloaded in the background and saved with it, so emails full of pictures show at once instead of fetching them from the web on every open. Note: senders can then see an email as opened when it is downloaded, even if you never open it; with the setting off nothing is fetched, as before.",

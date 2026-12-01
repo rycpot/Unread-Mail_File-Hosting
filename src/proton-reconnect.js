@@ -19,7 +19,7 @@ import { providers } from './providers/index.js';
 import { getAccounts, getAllMail, getMail } from './storage.js';
 import { refreshAccount, updateBadge } from './sync.js';
 
-const OUTAGE_MS = 10 * 60e3;
+const OUTAGE_MS = 5 * 60e3;
 const TIMEOUT_MS = 2 * 60e3;
 const LOGIN_SETTLE_MS = 15e3; // a sign-in page that stays this long is not a redirect
 const PICKUP_MS = 6e3; // time for the content script to pass on the renewed session
