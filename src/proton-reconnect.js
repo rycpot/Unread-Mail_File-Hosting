@@ -13,16 +13,22 @@
 //   - neither within TIMEOUT_MS: a notification says so, no retry either.
 //
 // There is one attempt per outage: an account is tried again only after it
-// has been connected in between.
+// has been connected in between. Whenever the Proton accounts are connected
+// again (the app's "signed out" notice is gone), by this tab or by you signing
+// in, the tab closes and any notification from here is taken back, so the
+// two never disagree. Right after the inbox loads, a check can still fail
+// while Proton settles, so "still not connected" is only said if that lasts
+// VERIFY_MS.
 
 import { providers } from './providers/index.js';
-import { getAccounts, getAllMail, getMail } from './storage.js';
+import { getAccounts, getAllMail } from './storage.js';
 import { refreshAccount, updateBadge } from './sync.js';
 
 const OUTAGE_MS = 5 * 60e3;
 const TIMEOUT_MS = 2 * 60e3;
 const LOGIN_SETTLE_MS = 15e3; // a sign-in page that stays this long is not a redirect
 const PICKUP_MS = 6e3; // time for the content script to pass on the renewed session
+const VERIFY_MS = 4 * 60e3; // still signed out this long after the inbox loaded: say so
 const KEY = 'protonReconnect'; // chrome.storage.local
 const ALARM = 'proton-reconnect-timeout';
 const NOTIFICATION_ID = 'proton-reconnect';
@@ -45,7 +51,8 @@ export function isLoginPage(url) {
 
 export const isInbox = (url) => INBOX_RE.test(url ?? '');
 
-// state: { since: { [accountId]: ms }, tried: { [accountId]: true }, tabId, pending: { tabId, ids, startedAt } }
+// state: { since: { [accountId]: ms }, tried: { [accountId]: true }, tabId,
+//          pending: { tabId, ids, startedAt }, cleanup: bool, verifyUntil: ms }
 const load = async () => (await chrome.storage.local.get(KEY))[KEY] ?? { since: {}, tried: {} };
 const save = (state) => chrome.storage.local.set({ [KEY]: state });
 
@@ -72,10 +79,34 @@ export const checkProtonReconnect = () => serial(async () => {
   state.since = since;
   state.tried = tried;
 
+  if (!state.pending) {
+    if (!Object.keys(since).length) {
+      await cleanUp(state); // every Proton account is connected
+    } else if (state.verifyUntil && now >= state.verifyUntil) {
+      state.verifyUntil = null;
+      const names = accounts.filter((a) => since[a.id]).map((a) => a.email).join(', ');
+      await notify('Proton Mail is still not connected', `Proton opened your inbox, but ${names} still could not be checked. Click Sign in in Unread Mail.`);
+    }
+  }
+
   const due = accounts.filter((a) => since[a.id] && now - since[a.id] >= OUTAGE_MS && !tried[a.id]);
   if (due.length && !state.pending) await start(state, due);
   await save(state);
 });
+
+// Proton is connected again: take back the notification and close the tab
+// opened for it (unless you are looking at it).
+async function cleanUp(state) {
+  state.verifyUntil = null;
+  if (state.cleanup === false) return; // unset: a tab left by 0.15.15–0.15.17
+  state.cleanup = false;
+  await chrome.notifications.clear(NOTIFICATION_ID);
+  const tab = state.tabId != null ? await chrome.tabs.get(state.tabId).catch(() => null) : null;
+  if (tab && !tab.active) {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    state.tabId = null;
+  }
+}
 
 async function start(state, accounts) {
   const url = await providers.proton.inboxUrl(accounts[0]);
@@ -96,6 +127,8 @@ async function start(state, accounts) {
   for (const a of accounts) state.tried[a.id] = true;
   state.tabId = tab.id;
   state.pending = { tabId: tab.id, ids: accounts.map((a) => a.id), startedAt: Date.now() };
+  state.cleanup = true;
+  state.verifyUntil = null;
   chrome.alarms.create(ALARM, { when: Date.now() + TIMEOUT_MS });
 }
 
@@ -126,21 +159,21 @@ async function notify(title, message) {
 }
 
 // The tab reached the inbox: the session is renewed. Give the content script
-// a moment to pass on the session entry, then check the accounts again.
-async function connected(ids, tabId) {
+// a moment to pass on the session entry, then check the accounts again. The
+// check's result (stored mail status) is what checkProtonReconnect then acts
+// on: connected closes the tab; still signed out gets VERIFY_MS more, in which
+// every regular check can still clear it, before a notification says so.
+async function connected(ids) {
+  await serial(async () => {
+    const state = await load();
+    state.verifyUntil = Date.now() + VERIFY_MS;
+    await save(state);
+  });
   await new Promise((r) => setTimeout(r, PICKUP_MS));
   const accounts = await getAccounts();
   await Promise.all(ids.filter((id) => accounts[id]).map((id) => refreshAccount(accounts[id])));
   await updateBadge();
-  const still = [];
-  for (const id of ids) if ((await getMail(id))?.status === 'auth') still.push(accounts[id]?.email ?? id);
-  if (still.length) {
-    await notify('Proton Mail is still not connected', `Proton opened your inbox, but ${still.join(', ')} still could not be checked. Click Sign in in Unread Mail.`);
-    return;
-  }
-  // Connected again (the "signed out" notice is gone): the tab has done its job.
-  await chrome.notifications.clear(NOTIFICATION_ID);
-  await chrome.tabs.remove(tabId).catch(() => {});
+  await checkProtonReconnect();
 }
 
 export function onProtonTabUpdated(tabId, change, tab) {
@@ -152,7 +185,7 @@ export function onProtonTabUpdated(tabId, change, tab) {
     if (isInbox(url) && tab.status === 'complete') {
       const ids = await finish(state, 'connected');
       await save(state);
-      connected(ids, tabId).catch((e) => console.warn('[proton-reconnect]', e));
+      connected(ids).catch((e) => console.warn('[proton-reconnect]', e));
     } else if (isLoginPage(url) && tab.status === 'complete') {
       const startedAt = state.pending.startedAt;
       // Only if the tab stays there: a sign-in page can flash by on the way.
@@ -188,7 +221,7 @@ export function onProtonReconnectTimeout() {
     if (t && isInbox(t.url)) {
       const ids = await finish(state, 'connected');
       await save(state);
-      connected(ids, t.id).catch((e) => console.warn('[proton-reconnect]', e));
+      connected(ids).catch((e) => console.warn('[proton-reconnect]', e));
       return;
     }
     await finish(state, t && isLoginPage(t.url) ? 'login' : 'timeout');
