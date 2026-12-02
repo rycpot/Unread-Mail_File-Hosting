@@ -332,6 +332,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
     pushUnsupported = false; // a reinstalled helper gets another chance
     startPush();
   }
+  // A Proton account's status changed (for example checked from the app tab).
+  if (Object.keys(changes).some((k) => k.startsWith('mail/proton:'))) checkProtonReconnect();
   if (changes.accounts || Object.keys(changes).some((k) => k.startsWith('mail/'))) {
     updateBadge();
     // New mail (or a new account): download what is not cached yet.
