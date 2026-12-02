@@ -269,6 +269,24 @@ async function resolveSenderName(state) {
   }
 }
 
+// Your own addresses in To/Cc/Bcc (writing to yourself, or Cc'ing another of
+// your accounts) carry the name you set, not whatever name the address book
+// learned for them from older mail.
+async function nameOwnRecipients(state) {
+  const owners = Object.values(env.accounts());
+  for (const field of ['to', 'cc', 'bcc']) {
+    for (const r of state[field]) {
+      const owner = owners.find((a) => addressesOf(a).some((x) => sameAddress(x, r.email)));
+      if (!owner) continue;
+      let name = '';
+      try {
+        name = (await env.senderName(owner)) ?? '';
+      } catch {}
+      if (name) r.name = name;
+    }
+  }
+}
+
 // ---------- window ----------
 
 const providerIcon = (id) => `<img class="pico" src="../../icons/providers/${id}.png" alt="">`;
@@ -945,6 +963,9 @@ async function send(state) {
   state.el.querySelector('.cmp-send').disabled = true;
   setStatus(state, 'Preparing…');
   try {
+    // Pick up a name changed in Settings while this window was open.
+    await resolveSenderName(state);
+    await nameOwnRecipients(state);
     state.dirty = true; // always save the final version
     await save(state);
     const draft = collect(state);
