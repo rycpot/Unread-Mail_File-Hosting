@@ -1295,8 +1295,12 @@ function renderReader() {
     ? { srcdoc: '', remoteImages: 0 }
     : buildEmailDocument(msg, { allowRemoteImages: allowRemote, inlineParts: inlineParts(msg), savedImages: msg.remoteImages });
   const files = msg.attachments.filter((x) => !x.inline);
-  const rcpt = (label, list) =>
-    list.length ? `<div class="meta-rcpt" title="${esc(list.map((r) => r.email).join(', '))}">${label} ${esc(list.map(displayName).join(', '))}</div>` : '';
+  const withAddr = (r) => (r.name && r.email && r.name !== r.email ? `${r.name} <${r.email}>` : displayName(r));
+  const rcpt = (label, list) => {
+    if (!list.length) return '';
+    const text = list.map(withAddr).join(', ');
+    return `<div class="meta-rcpt" title="${esc(text)}">${label} ${esc(text)}</div>`;
+  };
 
   reader.innerHTML = `
     <div class="reader-toolbar" id="readerToolbar"></div>
