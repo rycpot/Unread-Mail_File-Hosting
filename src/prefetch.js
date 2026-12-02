@@ -4,9 +4,11 @@
 // (videos over 50 MB wait until they are opened). With "Always load remote
 // images" on, its web images are saved with it too.
 // Fetching never marks anything read. Runs in the service worker after each
-// check and whenever a list changes; the section lists (Recently read, Sent,
-// Drafts, Spam) are re-read at most every 15 minutes per account, and also by
-// the app when a section is opened.
+// check and whenever a list changes. The section lists (Recently read, Sent,
+// Drafts, Spam) are re-read in the background at every check (Settings →
+// "Check every"), whether their sections are open or collapsed, so a section
+// shows its current emails as soon as it is expanded; the app also re-reads a
+// section when it is opened.
 
 import { providers } from './providers/index.js';
 import { getAccounts, getMail, getSettings } from './storage.js';
@@ -17,7 +19,9 @@ import { saveRemoteImages } from './remote-images.js';
 import { getSectionLists, putSectionList } from './section-lists.js';
 import { logDownloadError, noteRun } from './download-log.js';
 
-const SECTIONS_EVERY = 15 * 60e3;
+// The check interval, less a little so a re-read is never skipped because the
+// alarm fired a few seconds early; at least a minute apart.
+const sectionsEvery = (settings) => Math.max(60e3, (Math.max(0.5, Number(settings.pollMinutes) || 2) * 60e3) - 20e3);
 // Videos larger than this download when opened (and are cached then).
 const VIDEO_PREFETCH_MAX = 50 * 1024 * 1024;
 const SECTION_FETCH = {
@@ -113,6 +117,7 @@ async function run() {
 // Downloads the bodies (with inline images) of everything the app lists for
 // the account. Returns what is listed, for prefetchFiles.
 async function prefetchBodies(account) {
+  const SECTIONS_EVERY = sectionsEvery(await getSettings());
   const provider = providers[account.provider];
   // What the app lists for this account.
   const items = []; // { folder, id }

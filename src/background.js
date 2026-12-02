@@ -286,6 +286,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   const { pollMinutes } = await getSettings();
   await refreshDue(Math.max(0.5, Number(pollMinutes) || 2), (id) => pushLive.has(id)).catch(() => {});
   checkProtonReconnect();
+  // Keeps Recently read, Sent, Drafts and Spam current while their sections
+  // are collapsed (also for push accounts, whose checks are rarer).
+  schedulePrefetch(5000);
 });
 
 // Focus the existing app tab or open one; `open` names an email to show.
