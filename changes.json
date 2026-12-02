@@ -1,4 +1,5 @@
 {
+  "1": "iCloud aliases: add the aliases you set up in iCloud Mail (for example you_anon@icloud.com) under Settings → Writing → iCloud aliases. They then appear under From when you write, and replying or replying all to an email sent to an alias picks that alias as From automatically. (Install the update from the bar so the helper is refreshed too.)",
   "0.15.19": "Recently read, Sent, Drafts and Spam now stay up to date in the background at every check (Settings → \"Check every\"), even while collapsed, so they show the latest emails as soon as you expand them. Before, they were refreshed only every 15 minutes unless you opened them.",
   "0.15.18": "Proton reconnect: the pinned Proton tab now closes and its \"still not connected\" notification goes away as soon as Proton is connected again, even if that happens a little after the inbox loads (before, the first check could come too early, leaving the tab and a wrong notification behind).",
   "0.15.17": "Proton reconnect starts sooner: the pinned Proton tab now opens after 5 minutes signed out instead of 10.",

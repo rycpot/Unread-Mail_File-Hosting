@@ -129,7 +129,7 @@ function imapProvider({ id, name, webUrl, passwordHelp }) {
     async prepareSend(account, draft) {
       const raw = bytesToBase64(new TextEncoder().encode(buildMime(draft, { includeBcc: false })));
       const rcpts = [...(draft.to ?? []), ...(draft.cc ?? []), ...(draft.bcc ?? [])].map((a) => a.email);
-      return { raw, rcpts, draftId: draft.ref };
+      return { raw, rcpts, draftId: draft.ref, envelopeFrom: draft.from?.email };
     },
 
     async commitSend(account, sendable) {

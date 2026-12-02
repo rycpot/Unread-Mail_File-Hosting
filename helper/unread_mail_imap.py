@@ -1021,7 +1021,11 @@ def cmd_send(req):
         with smtp:
             if implicit_tls is not None:
                 smtp.login(email_addr, password)
-            refused = smtp.sendmail(email_addr, rcpts, raw)
+            # An alias (iCloud) goes out with itself as the envelope sender too.
+            sender = req.get('envelopeFrom') or email_addr
+            if not re.match(r'^[^\s@<>]+@[^\s@<>]+$', sender):
+                sender = email_addr
+            refused = smtp.sendmail(sender, rcpts, raw)
     except smtplib.SMTPAuthenticationError:
         raise HelperError('auth', 'The mail server rejected the app password for sending')
     except smtplib.SMTPRecipientsRefused as e:

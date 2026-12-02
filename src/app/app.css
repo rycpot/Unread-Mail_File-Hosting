@@ -1152,3 +1152,5 @@ span.up-icon:hover { background: none; }
 .chip[draggable="true"] { cursor: grab; }
 .chip.dragging { opacity: 0.4; }
 .brand .title-extra { font-weight: 500; color: var(--text-2); }
+.s-alias .s-label { min-width: 0; overflow: hidden; }
+.s-alias .s-label label { overflow: hidden; text-overflow: ellipsis; }
