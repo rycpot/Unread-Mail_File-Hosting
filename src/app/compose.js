@@ -48,7 +48,8 @@ const SAVE_DELAY = 2000;
 const SAVE_DELAY_LARGE = 30000;
 
 // { accounts(), toast(msg, opts), defaultAccountId(), onDraftsChanged(accountId),
-//   attachmentBytes(message, attachment), senderName(account) }
+//   attachmentBytes(message, attachment), senderName(account),
+//   aliases(account) -> extra From addresses (iCloud aliases) }
 let env = null;
 let win = null; // the open compose window's state
 
@@ -62,6 +63,14 @@ const formatSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n /
 const display = (a) => (a.name && a.name !== a.email ? a.name : a.email);
 const validEmail = (e) => /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/.test(e ?? '');
 const sameAddress = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+const aliasesOf = (account) => (account ? env.aliases?.(account) ?? [] : []);
+// Every address of an account: its own, then its aliases.
+const addressesOf = (account) => (account ? [account.email, ...aliasesOf(account)] : []);
+// The address the email goes out from: the chosen alias, or the account's own.
+const fromEmail = (state) => {
+  const account = env.accounts()[state.accountId];
+  return aliasesOf(account).find((x) => sameAddress(x, state.fromAlias)) ?? account?.email;
+};
 
 // ---------- opening ----------
 
@@ -78,6 +87,7 @@ export async function openCompose(opts) {
   const state = {
     mode: opts.mode,
     accountId,
+    fromAlias: null, // one of the account's aliases, or null for its own address
     ref: null,
     messageId: null,
     reply: null, // { id, folder, threadId, internetMessageId, references, accountId }
@@ -100,6 +110,7 @@ export async function openCompose(opts) {
   } catch (e) {
     env.toast(`Couldn't open the draft: ${e.message}`, { error: true });
   }
+  state.el.querySelector('.cmp-from-btn').innerHTML = fromButton(state);
   renderRecipients(state);
   state.el.querySelector('.cmp-subject').value = state.subject ?? '';
   setStatus(state, '');
@@ -109,6 +120,13 @@ export async function openCompose(opts) {
 async function prefill(state, mode, m) {
   const account = env.accounts()[state.accountId];
   const me = account.email;
+  const mineAll = addressesOf(account);
+  // An email sent to one of your aliases is answered from that alias.
+  {
+    const to = [...(m.to ?? []), ...(m.cc ?? [])];
+    const sentFromAlias = aliasesOf(account).find((x) => sameAddress(m.from?.email, x));
+    state.fromAlias = sentFromAlias ?? aliasesOf(account).find((x) => to.some((a) => sameAddress(a.email, x))) ?? null;
+  }
   state.reply = {
     id: m.id,
     folder: m.folder,
@@ -123,13 +141,13 @@ async function prefill(state, mode, m) {
   } else {
     state.subject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
     // Replying to your own sent email goes to its recipients.
-    const mine = sameAddress(m.from?.email, me);
+    const mine = mineAll.some((x) => sameAddress(m.from?.email, x));
     const primary = mine ? m.to : (m.replyTo?.length ? m.replyTo : [m.from]);
-    state.to = dedupe(primary, [me]);
+    state.to = dedupe(primary, mineAll);
     if (mode === 'replyAll') {
       const others = mine ? [] : (m.to ?? []);
-      state.to = dedupe([...state.to, ...others], [me]);
-      state.cc = dedupe(m.cc ?? [], [me, ...state.to.map((a) => a.email)]);
+      state.to = dedupe([...state.to, ...others], mineAll);
+      state.cc = dedupe(m.cc ?? [], [...mineAll, ...state.to.map((a) => a.email)]);
       state.showCc = state.cc.length > 0;
     }
   }
@@ -207,6 +225,7 @@ async function loadDraft(state, ref, version) {
   state.mode = 'draft';
   state.messageId = d.messageId ?? d.internetMessageId ?? null;
   state.subject = d.subject ?? '';
+  state.fromAlias = aliasesOf(account).find((x) => sameAddress(x, d.from?.email)) ?? null;
   state.to = dedupe(d.to);
   state.cc = dedupe(d.cc);
   state.bcc = dedupe(d.bcc);
@@ -254,16 +273,21 @@ async function resolveSenderName(state) {
 
 const providerIcon = (id) => `<img class="pico" src="../../icons/providers/${id}.png" alt="">`;
 
-// The From picker: every account with its provider's icon.
+// The From picker: every account with its provider's icon, each followed by
+// its aliases (iCloud aliases from Settings → Writing).
 function fromButton(state) {
   const a = env.accounts()[state.accountId];
-  return `${providerIcon(a?.provider)}<span class="cmp-from-email">${esc(a?.email ?? '')}</span>${ICON.chevron}`;
+  return `${providerIcon(a?.provider)}<span class="cmp-from-email">${esc(fromEmail(state) ?? '')}</span>${ICON.chevron}`;
 }
 
 function fromMenu(state) {
+  const current = fromEmail(state);
   return Object.values(env.accounts())
     .sort((a, b) => (a.addedAt ?? 0) - (b.addedAt ?? 0))
-    .map((a) => `<li role="option" data-from="${esc(a.id)}"${a.id === state.accountId ? ' aria-selected="true" class="on"' : ''}>${providerIcon(a.provider)}<span>${esc(a.email)}</span></li>`)
+    .flatMap((a) => addressesOf(a).map((email, i) => {
+      const on = a.id === state.accountId && sameAddress(email, current);
+      return `<li role="option" data-from="${esc(a.id)}" data-alias="${i ? esc(email) : ''}"${on ? ' aria-selected="true" class="on"' : ''}${i ? ' title="Alias"' : ''}>${providerIcon(a.provider)}<span>${esc(email)}</span></li>`;
+    }))
     .join('');
 }
 
@@ -804,12 +828,13 @@ function collect(state) {
   const text = htmlToText(clone);
   // A reply keeps its thread only on the account it came from.
   const reply = state.reply && (!state.reply.accountId || state.reply.accountId === state.accountId) ? state.reply : null;
-  state.messageId ??= newMessageId(account.email);
+  const from = fromEmail(state);
+  state.messageId ??= newMessageId(from);
   return {
     mode: state.mode,
     ref: state.ref,
     messageId: state.messageId,
-    from: { name: state.senderName ?? '', email: account.email },
+    from: { name: state.senderName ?? '', email: from },
     to: state.to, cc: state.cc, bcc: state.bcc,
     subject: state.el.querySelector('.cmp-subject').value,
     html,
@@ -859,8 +884,15 @@ function save(state) {
 
 // ---------- actions ----------
 
-async function changeFrom(state, newId) {
-  if (newId === state.accountId) return;
+async function changeFrom(state, newId, alias = null) {
+  if (newId === state.accountId) {
+    // Another address of the same account: the draft stays where it is.
+    if (sameAddress(alias ?? '', state.fromAlias ?? '')) return;
+    state.fromAlias = alias;
+    markDirty(state);
+    return;
+  }
+  state.fromAlias = alias;
   const oldId = state.accountId;
   const oldRef = state.ref;
   await state.saveChain.catch(() => {});
@@ -1058,7 +1090,7 @@ function wire(state) {
     const li = e.target.closest('[data-from]');
     if (!li) return;
     el.querySelector('.cmp-from-menu').hidden = true;
-    await changeFrom(state, li.dataset.from);
+    await changeFrom(state, li.dataset.from, li.dataset.alias || null);
     el.querySelector('.cmp-from-btn').innerHTML = fromButton(state);
   });
   el.querySelector('.cmp-subject').addEventListener('input', () => markDirty(state));

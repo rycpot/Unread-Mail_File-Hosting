@@ -234,6 +234,7 @@ function renderTopbar() {
   if (document.activeElement !== $('catboxUserhash')) $('catboxUserhash').value = state.settings.catboxUserhash ?? '';
   if (document.activeElement !== $('x02ApiKey')) $('x02ApiKey').value = state.settings.x02ApiKey ?? '';
   if (document.activeElement !== $('imglinkApiKey')) $('imglinkApiKey').value = state.settings.imglinkApiKey ?? '';
+  renderAliasRows();
   $('loadRemoteImages').checked = state.settings.loadRemoteImages;
   $('showHidden').checked = Boolean(state.settings.showHidden);
 }
@@ -1607,6 +1608,44 @@ async function showCacheUsage() {
   $('cacheUsage').textContent = `${size} used · ${emails} ${emails === 1 ? 'email' : 'emails'}, ${files} ${files === 1 ? 'file' : 'files'}`;
 }
 $('senderName').addEventListener('change', (e) => saveSettings({ senderName: e.target.value.trim() }));
+
+// ---------- iCloud aliases (Settings → Writing) ----------
+//
+// Apple does not list a Mail account's aliases over IMAP, so they are typed
+// here once per iCloud account. Compose then offers them in the From picker,
+// and a reply to an email sent to an alias is sent from that alias.
+
+const ALIAS_PROVIDERS = new Set(['icloud']);
+const validAlias = (e) => /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/.test(e);
+
+function accountAliases(account) {
+  return (state.settings.aliases?.[account.id] ?? []).filter((x) => x.toLowerCase() !== account.email.toLowerCase());
+}
+
+function renderAliasRows() {
+  const box = $('aliasRows');
+  if (box.contains(document.activeElement)) return;
+  const accounts = Object.values(state.accounts).filter((a) => ALIAS_PROVIDERS.has(a.provider)).sort(byUserOrder);
+  box.innerHTML = accounts.map((a, i) => `
+    <div class="s-row s-alias">
+      <span class="s-label"><label for="alias-${i}">${accounts.length > 1 ? `Aliases for ${esc(a.email)}` : 'iCloud aliases'}</label><button type="button" class="help-tip" aria-label="Help">?<span class="help-pop" role="tooltip">Addresses you set up as aliases in iCloud Mail settings for ${esc(a.email)}. Separate several with commas. They appear under From when you write, and replies to an email sent to an alias go from that alias.</span></button></span>
+      <input type="text" id="alias-${i}" data-account="${esc(a.id)}" value="${esc(accountAliases(a).join(', '))}" placeholder="alias@icloud.com" autocomplete="off" spellcheck="false">
+    </div>`).join('');
+}
+
+$('aliasRows').addEventListener('change', async (e) => {
+  const input = e.target.closest('input[data-account]');
+  if (!input) return;
+  const account = state.accounts[input.dataset.account];
+  if (!account) return;
+  const typed = input.value.split(/[,;\s]+/).map((x) => x.trim().replace(/^<|>$/g, '')).filter(Boolean);
+  const bad = typed.filter((x) => !validAlias(x));
+  const list = [...new Map(typed.filter(validAlias).map((x) => [x.toLowerCase(), x])).values()]
+    .filter((x) => x.toLowerCase() !== account.email.toLowerCase());
+  input.value = list.join(', ');
+  if (bad.length) toast(`Not an email address: ${bad.join(', ')}`, { error: true });
+  await saveSettings({ aliases: { ...(state.settings.aliases ?? {}), [account.id]: list } });
+});
 // Upload keys: saved on change, then checked with the service where it has a
 // way to (x02, ImgLink; Catbox has none), with the result shown in the field
 // for a few seconds.
@@ -1752,6 +1791,7 @@ initCompose({
   accounts: () => state.accounts,
   toast,
   defaultAccountId: defaultFromAccount,
+  aliases: (account) => (account && ALIAS_PROVIDERS.has(account.provider) ? accountAliases(account) : []),
   attachmentBytes,
   senderName: async (account) => {
     const p = providers[account.provider];
