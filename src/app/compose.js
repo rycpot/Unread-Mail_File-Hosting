@@ -438,7 +438,7 @@ function renderRecipients(state) {
   for (const field of ['to', 'cc', 'bcc']) {
     const box = state.el.querySelector(`[data-list="${field}"]`);
     const list = state[field];
-    box.innerHTML = list.map((a, i) => `<span class="chip-r${validEmail(a.email) ? '' : ' invalid'}" title="${esc(a.email)}">${esc(display(a))}<button data-remove="${i}" aria-label="Remove ${esc(a.email)}">×</button></span>`).join('') +
+    box.innerHTML = list.map((a, i) => `<span class="chip-r${validEmail(a.email) ? '' : ' invalid'}" title="${esc(a.email)}">${esc(a.email)}<button data-remove="${i}" aria-label="Remove ${esc(a.email)}">×</button></span>`).join('') +
       `<input type="text" autocomplete="off" spellcheck="false" aria-label="${field}"><ul class="cmp-suggest" hidden></ul>`;
     wireRecipientInput(state, field, box);
   }
