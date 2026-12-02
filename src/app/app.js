@@ -508,7 +508,8 @@ function alignUploadIcons() {
 addEventListener('resize', () => alignUploadIcons());
 
 // "Recently read" (the last few read inbox emails) and "Spam" (unread spam
-// only) sections, collapsed by default and fetched only when opened. They are
+// only) sections, collapsed by default. The background re-reads them at every
+// check even while collapsed, and the app re-reads one when it is opened. They are
 // shown for one account in its view, and combined in the "All" views: for all
 // visible accounts (key "*") or all of one provider's (key "p:<provider>").
 // The spam count comes from the regular checks.

@@ -1,4 +1,5 @@
 {
+  "0.15.19": "Recently read, Sent, Drafts and Spam now stay up to date in the background at every check (Settings → \"Check every\"), even while collapsed, so they show the latest emails as soon as you expand them. Before, they were refreshed only every 15 minutes unless you opened them.",
   "0.15.18": "Proton reconnect: the pinned Proton tab now closes and its \"still not connected\" notification goes away as soon as Proton is connected again, even if that happens a little after the inbox loads (before, the first check could come too early, leaving the tab and a wrong notification behind).",
   "0.15.17": "Proton reconnect starts sooner: the pinned Proton tab now opens after 5 minutes signed out instead of 10.",
   "0.15.16": "Proton reconnect: the pinned Proton tab now closes by itself once your inbox has loaded and Unread Mail is connected to Proton again. It stays open only if Proton still needs you (for example to sign in).",
