@@ -43,6 +43,7 @@ const icon = {
   lock: svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
   inbox: svg('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'),
   close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  offline: svg('<path d="M1 1l22 22M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/>'),
   clip: svg('<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>'),
 };
 
@@ -307,6 +308,9 @@ document.addEventListener('visibilitychange', () => {
 const liveAccounts = () => Object.values(state.accounts).sort(byUserOrder);
 const unreadOf = (a) => state.mail[a.id]?.unreadCount ?? 0;
 const hasProblem = (a) => ['auth', 'error'].includes(state.mail[a.id]?.status);
+// No internet: the browser says so, or the last check of some account found
+// the connection down. Shown as one notice instead of an error per account.
+const isOffline = () => navigator.onLine === false || liveAccounts().some((a) => state.mail[a.id]?.status === 'offline');
 
 // Accounts whose mail is in the current view.
 function viewAccounts() {
@@ -382,7 +386,18 @@ function renderAccountBar(a) {
   </div>`;
 }
 
+function renderOffline() {
+  if (!isOffline()) return '';
+  const times = liveAccounts().map((a) => state.mail[a.id]?.lastSuccessAt).filter(Boolean);
+  const asOf = times.length ? `, showing mail as of ${ago(Math.min(...times))}` : '';
+  return `<div class="notice offline">${icon.offline}
+    <span><b>No internet connection</b>${asOf}. Mail will refresh by itself when you're back online.</span>
+    <button class="link-btn" data-action="refresh-all">Try now</button></div>`;
+}
+
 function renderNotices(accounts) {
+  // While offline, every account would fail the same way: one notice covers them.
+  if (isOffline()) return renderOffline();
   return accounts
     .filter(hasProblem)
     .map((a) => {
@@ -1481,6 +1496,8 @@ document.addEventListener('click', async (e) => {
       return addAccount(state.accounts[id].provider, state.accounts[id].email);
     case 'refresh-account':
       return withBusy(el, () => refreshOne(id));
+    case 'refresh-all':
+      return refreshAllFromUi();
     case 'hide':
       return setAccountHidden(id, true);
     case 'unhide':
@@ -1745,6 +1762,15 @@ $('clientIdsForm').addEventListener('submit', async (e) => {
 
 // Keep "Checked N min ago" current.
 setInterval(renderTopbar, 30000);
+
+// Offline: check again as soon as the browser reports the connection back,
+// and every 30 seconds meanwhile (the browser does not always notice), so the
+// offline notice goes away by itself.
+window.addEventListener('online', () => refreshAllFromUi());
+window.addEventListener('offline', () => renderSidebar());
+setInterval(() => {
+  if (isOffline() && navigator.onLine !== false) chrome.runtime.sendMessage({ cmd: 'refresh' }).catch(() => {});
+}, 30000);
 
 state.view = loadView();
 await load();

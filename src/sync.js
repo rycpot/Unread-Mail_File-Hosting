@@ -3,6 +3,7 @@
 
 import { AuthRequiredError } from './auth.js';
 import { providers } from './providers/index.js';
+import { isOnline } from './net.js';
 import { getAccounts, getAllMail, getMail, patchMail } from './storage.js';
 
 // One refresh per account at a time: a push event and a timer tick arriving
@@ -44,7 +45,11 @@ async function doRefresh(account) {
       reportNewMail(fresh.map((m) => ({ accountId: account.id, provider: account.provider, id: m.id, from: m.from, subject: m.subject })));
     }
   } catch (e) {
-    const status = e instanceof AuthRequiredError ? 'auth' : 'error';
+    // With no internet every account fails (and a silent sign-in can look
+    // like a sign-out), so that is recorded as "offline", not as this
+    // account's own error; the app shows one notice for it and the next
+    // check after the connection returns clears it.
+    const status = !(await isOnline()) ? 'offline' : e instanceof AuthRequiredError ? 'auth' : 'error';
     console.warn(`[sync] ${account.id} failed:`, e);
     await markChecked(account.id); // nothing newer to go on: the stored count stands
     await patchMail(account.id, { status, error: e.message, lastCheckedAt: now });
@@ -133,7 +138,8 @@ export async function updateBadge() {
     const m = mail[a.id];
     if (checked.has(a.id)) total += m?.unreadCount ?? 0;
     if (m?.status === 'auth') needsAttention = true;
-    const suffix = m?.status === 'auth' ? ' (sign-in needed)' : m?.status === 'error' ? ' (error)' : '';
+    const suffix = m?.status === 'auth' ? ' (sign-in needed)' : m?.status === 'error' ? ' (error)'
+      : m?.status === 'offline' ? ' (offline)' : '';
     lines.push(`${a.email}: ${m?.unreadCount ?? 0}${suffix}`);
   }
   // Toolbar icon with its red dot only while there is unread mail.

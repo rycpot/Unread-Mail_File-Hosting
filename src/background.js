@@ -277,6 +277,10 @@ chrome.runtime.onStartup.addListener(() => {
 startPush();
 schedulePrefetch(10000);
 
+// Back online after an outage: check every account at once instead of waiting
+// for the next timer tick, so the offline notice clears right away.
+self.addEventListener('online', () => { refreshAll().catch(() => {}); });
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === UPDATE_ALARM) return checkUpdateQuietly();
   if (alarm.name.startsWith('send:')) return commitSend(alarm.name.slice(5));
