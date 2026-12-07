@@ -1,4 +1,5 @@
 {
+  "65": "When your internet is down, the app now shows one \"No internet connection\" notice instead of a \"couldn't refresh\" error for every account, and accounts are no longer shown as signed out just because you were offline. Mail refreshes by itself as soon as the connection is back (or click Try now).",
   "64": "Emails you send to yourself (or Cc to another of your accounts) now show your name as set in Settings → Writing → Your name, for example Maddy, instead of an older name remembered from past mail. Emails already sent keep the name they went out with.",
   "63": "When you write an email, To, Cc and Bcc now show each recipient's full email address (for example maddy@example.com) instead of their name.",
   "62": "To and Cc in an open email now show each recipient's email address next to their name, the same way From does (for example: maddy <maddy@example.com>).",

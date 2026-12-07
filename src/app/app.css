@@ -430,6 +430,7 @@ label.s-row { cursor: pointer; }
   font-size: 12px;
 }
 .notice span { flex: 1; min-width: 0; }
+.notice.offline > svg { flex: none; width: 16px; height: 16px; }
 .link-btn {
   flex: none;
   padding: 0;
